@@ -30,7 +30,13 @@ python3 install.py install --source ./rules.zip
 python3 install.py install --source ./rules.zip --expect REVISION --approved
 ```
 
-GitHub installs read one commit from `ly-huang/agent_rules` over HTTPS and verify blob IDs. For rate limits, retry later or supply a read-only `AGENT_RULES_GITHUB_TOKEN` through a secret manager. The tool never stores the token. Updates download data only. Review changes to the Python tool separately.
+GitHub installs and updates read one commit from `ly-huang/agent_rules` and verify blob IDs. The installer reports which access method it uses.
+
+1. An explicit `AGENT_RULES_GITHUB_TOKEN` takes priority. If needed, supply a read-only token through a secret manager.
+2. Otherwise, the installer uses `gh api` with your existing GitHub CLI authentication for github.com. No separate token setup is needed.
+3. If `gh` is missing or the first request requires login (exit code 4), the installer uses anonymous HTTPS for this download.
+
+The installer never stores credentials. A rejected token, rate limit, timeout, or failure during download stops the update and preserves the installed rules. Retry later or use a reviewed ZIP. Updates download data only. Existing installations need a separate, reviewed installer upgrade to use this authentication order.
 
 ## Use and update
 

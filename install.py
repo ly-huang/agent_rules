@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -110,16 +111,18 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         raise ValueError("Refusing GitHub API redirect")
 
 
-def api(endpoint):
+RATE_LIMIT = "GitHub access denied or rate limited. Retry later or use a reviewed ZIP."
+
+
+def api(endpoint, token=None):
     request = urllib.request.Request(API + endpoint, headers={"User-Agent": "agent-rules-installer"})
-    token = os.environ.get("AGENT_RULES_GITHUB_TOKEN")
     if token:
         request.add_unredirected_header("Authorization", "Bearer " + token)
     try:
         response = urllib.request.build_opener(NoRedirect).open(request, timeout=15)
     except urllib.error.HTTPError as error:
         if error.code in (403, 429):
-            raise ValueError("GitHub access denied or rate limited. Retry later or use a reviewed ZIP.") from error
+            raise ValueError(RATE_LIMIT) from error
         raise
     with response:
         require(response.geturl().startswith(API + "/"), "Unexpected GitHub response URL")
@@ -128,12 +131,75 @@ def api(endpoint):
         return json.loads(data)
 
 
+def gh_request(gh, endpoint, env):
+    command = [gh, "api", "--hostname", "github.com", "--include", "repos/" + REPO + endpoint]
+    for attempt in range(2):
+        try:
+            result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True,
+                                    env=env, timeout=15)
+        except subprocess.TimeoutExpired:
+            raise ValueError("GitHub CLI request timed out") from None
+        # Retry only a connection closed before any HTTP response. Keep stderr private.
+        if result.returncode != 1 or result.stdout or not result.stderr.rstrip().endswith(b" EOF"):
+            return result
+        if attempt:
+            raise ValueError("GitHub CLI connection closed twice before a response")
+        time.sleep(1)
+
+
+def gh_response(endpoint, result):
+    headers, separator, body = result.stdout.replace(b"\r\n", b"\n").partition(b"\n\n")
+    status = re.match(rb"HTTP/\S+ (\d{3})\b", headers)
+    code = int(status[1]) if status else None
+    if code == 404:
+        raise urllib.error.HTTPError(API + endpoint, code, "Not found", {}, None)
+    if code in (403, 429):
+        raise ValueError(RATE_LIMIT)
+    require(result.returncode == 0 and separator and code == 200, "GitHub CLI request failed")
+    require(len(body) <= 4 * LIMIT, "Oversized GitHub response")
+    return json.loads(body)
+
+
+def github_api():
+    token = os.environ.get("AGENT_RULES_GITHUB_TOKEN")
+    if token:
+        print("GitHub access: AGENT_RULES_GITHUB_TOKEN")
+        return lambda endpoint: api(endpoint, token)
+
+    # Ignore relative PATH entries when running automatic checks in other projects.
+    paths = [p for p in os.get_exec_path() if os.path.isabs(p)]
+    gh = shutil.which("gh", path=os.pathsep.join(paths))
+    env = dict(os.environ, GH_PROMPT_DISABLED="1", GH_NO_UPDATE_NOTIFIER="1")
+    env.pop("GH_DEBUG", None)
+    first = True
+
+    def fetch(endpoint):
+        nonlocal gh, first
+        if gh:
+            result = gh_request(gh, endpoint, env)
+            # gh exits with 4 when login is required. Never switch mid-download.
+            if first and result.returncode == 4:
+                gh = None
+            else:
+                if first:
+                    print("GitHub access: gh api (github.com)")
+                    first = False
+                return gh_response(endpoint, result)
+        if first:
+            print("GitHub access: anonymous HTTPS")
+            first = False
+        return api(endpoint)
+
+    return fetch
+
+
 def remote(channel, version=None):
+    fetch = github_api()
     ref = "main"
     if channel == "stable":
         endpoint = "/releases/latest" if not version else "/releases/tags/v" + version
         try:
-            release = api(endpoint)
+            release = fetch(endpoint)
         except urllib.error.HTTPError as error:
             if error.code == 404:
                 raise ValueError("No matching stable release. No fallback to main.") from error
@@ -141,12 +207,12 @@ def remote(channel, version=None):
         ref = release["tag_name"]
         require(not release["draft"] and not release["prerelease"] and re.fullmatch("v?" + VERSION, ref),
                 "Expected a stable version tag")
-    commit = api("/commits/" + quote(ref, safe=""))["sha"]
+    commit = fetch("/commits/" + quote(ref, safe=""))["sha"]
     require(re.fullmatch("[0-9a-f]{40}", commit), "Invalid commit")
     files = {}
     for name in FILES:
         try:
-            item = api("/contents/" + name + "?ref=" + commit)
+            item = fetch("/contents/" + name + "?ref=" + commit)
         except urllib.error.HTTPError as error:
             if error.code == 404:
                 raise ValueError(f"Missing {name} at {commit}. A 0.0.2+ source is required.") from error

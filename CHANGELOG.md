@@ -2,6 +2,7 @@
 
 ## 0.0.2 (unreleased development version)
 
+- Reuse GitHub CLI authentication for installs and updates when no dedicated token is configured. Report the selected access method.
 - Default new installs and the unpinned github alias to GitHub main. Enable automatic updates for new unpinned channels unless disabled. Preserve saved preferences.
 - Add a standalone installer for GitHub stable releases, GitHub main, local main, and verified offline archives.
 - Preserve personal instructions with managed sections, conflict detection, private backups, cached rollback, and uninstall.

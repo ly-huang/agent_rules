@@ -12,6 +12,8 @@ The [rule modules](../rules/) are the editable source. [scripts/rules.py](../scr
 
 Remote sources resolve one revision before reading data. Local updates read committed main, independent of the checked-out branch. A repository fetch updates remote-tracking refs only. It does not update local main or global rules. Fast-forwarding local main can make new content eligible for a later, explicitly enabled local sync.
 
+GitHub access is selected once per download. A dedicated token overrides the optional GitHub CLI. Otherwise the first API request doubles as the login check, avoiding an extra request and leaving credential handling to `gh`. Only a missing CLI or an initial login-required exit permits anonymous access. A connection that closes with EOF before any HTTP response gets one retry with the same credentials. HTTP errors and timeouts stop the download. Both paths use the same revision and blob checks.
+
 ## Profile lifecycle
 
 The installer owns one marked section of the profile's AGENTS.md. It compares the current section with cached bytes and refuses conflicting edits. A lock serializes updates. Verified backups and per-file atomic replacement protect ordinary writes. A process interruption between file writes can require manual recovery. See [recovery](../README.md#personal-instructions-and-recovery).

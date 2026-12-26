@@ -1,11 +1,10 @@
 # Current handoff
 
-## 0.0.2 · Default channel update
+## 0.0.2 · GitHub CLI authentication
 
-- The default channel update builds on the integrated 0.0.2 baseline `656ec8e`. Fetch and compare before relying on local refs.
-- New installs default to GitHub main with automatic updates on for unpinned channels. Pins and ZIP archives remain manual. Existing choices persist on the same channel. Source changes require explicit re-enablement.
-- All 42 tests and package checks passed. An isolated preview using live main data retrieved through GitHub CLI confirmed main and automatic updates. Anonymous API access was rate limited. Stable selection used simulated releases.
-- No real profile was changed. See [architecture](ARCHITECTURE.md) and the [changelog](../CHANGELOG.md).
+- Candidate based on main at `34f4718`. GitHub installs and updates prefer an explicit token, then GitHub CLI, then anonymous HTTPS when the CLI is absent or requires login on the first request.
+- All 49 offline tests and package input checks passed. A disposable profile passed live main preview, installation, automatic sync via GitHub CLI, diagnostics, and uninstall with personal content preserved. Stable release selection and failure cases used simulated responses.
+- The installed updater is outside the data payload. Existing profiles require a separately approved tool upgrade. See [architecture](ARCHITECTURE.md) and the [changelog](../CHANGELOG.md).
 
 ## Next steps
 

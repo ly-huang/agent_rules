@@ -19,6 +19,90 @@ import install
 ROOT = Path(__file__).resolve().parents[1]
 
 
+class GithubAccess(unittest.TestCase):
+    def setUp(self):
+        env = patch.dict(os.environ, AGENT_RULES_GITHUB_TOKEN="", GH_DEBUG="api")
+        env.start()
+        self.addCleanup(env.stop)
+        for name, target in (("which", "shutil.which"), ("run", "subprocess.run"),
+                             ("https", "install.api")):
+            mock = patch(target)
+            setattr(self, name, mock.start())
+            self.addCleanup(mock.stop)
+        self.which.return_value = "/bin/gh"
+        self.output = io.StringIO()
+        redirect = redirect_stdout(self.output)
+        redirect.__enter__()
+        self.addCleanup(redirect.__exit__, None, None, None)
+
+    def test_explicit_token_wins(self):
+        os.environ["AGENT_RULES_GITHUB_TOKEN"] = "fixture-only"
+        install.github_api()("/commits/main")
+        self.https.assert_called_once_with("/commits/main", "fixture-only")
+        self.which.assert_not_called()
+        self.run.assert_not_called()
+        self.assertNotIn("fixture-only", self.output.getvalue())
+
+    def test_cli_uses_github_com_without_exporting_credentials(self):
+        self.run.return_value = subprocess.CompletedProcess([], 0, b'HTTP/2.0 200 OK\r\nX: y\r\n\r\n{"a":1}')
+        self.assertEqual(install.github_api()("/commits/main"), {"a": 1})
+        args, kwargs = self.run.call_args
+        self.assertEqual(args[0], ["/bin/gh", "api", "--hostname", "github.com", "--include",
+                                  "repos/" + install.REPO + "/commits/main"])
+        self.assertNotIn("GH_DEBUG", kwargs["env"])
+        self.assertEqual(kwargs["env"]["GH_PROMPT_DISABLED"], "1")
+        self.https.assert_not_called()
+
+    def test_missing_cli(self):
+        self.which.return_value = None
+        install.github_api()("/commits/main")
+        self.run.assert_not_called()
+        self.https.assert_called_once_with("/commits/main")
+
+    def test_login_required_falls_back_once(self):
+        self.run.return_value = subprocess.CompletedProcess([], 4, b"")
+        fetch = install.github_api()
+        fetch("/releases/latest")
+        fetch("/commits/v0.0.2")
+        self.run.assert_called_once()
+        self.assertEqual(self.https.call_count, 2)
+
+    def test_cli_errors_do_not_retry_anonymously(self):
+        for code, message in [(404, "No matching stable"), (403, "rate limited"),
+                              (429, "rate limited"), (500, "request failed")]:
+            self.run.return_value = subprocess.CompletedProcess([], 1, f"HTTP/2 {code}\n\n{{}}".encode())
+            with self.assertRaisesRegex(ValueError, message):
+                install.remote("stable")
+        self.run.side_effect = subprocess.TimeoutExpired("gh", 15)
+        with self.assertRaisesRegex(ValueError, "timed out"):
+            install.remote("main")
+        self.https.assert_not_called()
+
+    @patch("install.time.sleep")
+    def test_retry_only_one_pre_response_eof(self, sleep):
+        eof = subprocess.CompletedProcess([], 1, b"", b"private: EOF\n")
+        success = subprocess.CompletedProcess([], 0, b"HTTP/2 200\n\n{}")
+        self.run.side_effect = [eof, success, eof, eof]
+        fetch = install.github_api()
+        self.assertEqual(fetch("/releases/latest"), {})
+        self.assertEqual(self.run.call_args_list[0], self.run.call_args_list[1])
+        with self.assertRaisesRegex(ValueError, "closed twice"):
+            fetch("/commits/v0.0.2")
+        self.assertEqual(self.run.call_count, 4)
+        self.assertEqual(sleep.call_count, 2)
+        self.assertNotIn("private", self.output.getvalue())
+        self.https.assert_not_called()
+
+    def test_no_mid_download_fallback(self):
+        self.run.side_effect = [subprocess.CompletedProcess([], 0, b"HTTP/2 200\n\n{}"),
+                                subprocess.CompletedProcess([], 4, b"")]
+        fetch = install.github_api()
+        fetch("/releases/latest")
+        with self.assertRaisesRegex(ValueError, "request failed"):
+            fetch("/commits/v0.0.2")
+        self.https.assert_not_called()
+
+
 class Standalone(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -29,7 +113,10 @@ class Standalone(unittest.TestCase):
         self.root = self.home / "agent_rules"
         self.tool = self.root / "scripts/install.py"
         self.config = self.root / "config.json"
-        env = patch.dict(os.environ, CODEX_HOME=str(self.home))
+        cli = patch("shutil.which", return_value=None)
+        cli.start()
+        self.addCleanup(cli.stop)
+        env = patch.dict(os.environ, CODEX_HOME=str(self.home), AGENT_RULES_GITHUB_TOKEN="")
         env.start()
         self.addCleanup(env.stop)
         self.source = self.tmp / "source"
