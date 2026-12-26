@@ -67,6 +67,8 @@ Only the `AGENT_RULES:BEGIN` through `AGENT_RULES:END` block in `AGENTS.md` is m
 
 ## Maintain and package
 
+For a new development session, read the [repository instructions](AGENTS.override.md), [current handoff](docs/PROGRESS.md), [development guide](docs/DEVELOPMENT.md), and [architecture](docs/ARCHITECTURE.md). Fetch first and fast-forward only a clean branch behind its own verified upstream.
+
 Maintainers need Git 2.28+ and Python 3.9+. Follow the [workflow](docs/WORKFLOW.md) and keep drafts private. Repository drafts use `python3 scripts/rules.py draft lessons SLUG` or `draft proposals SLUG`. Never force-add drafts. Browser uploads ignore Git exclusions.
 
 Start a candidate branch from clean main. Edit the relevant [module](rules/) and [changelog](CHANGELOG.md). Each module has one second-level heading and one rule per line beginning with `- MUST`, `- SHOULD`, or `- MAY`. Only [development.md](rules/development.md) contains the version and introduction.
