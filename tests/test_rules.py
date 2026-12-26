@@ -19,11 +19,11 @@ class Workflow(unittest.TestCase):
         self.root.mkdir()
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         self.env.update(CODEX_HOME=str(self.home), GIT_CONFIG_GLOBAL=os.devnull)
-        for folder in ("rules", "scripts", "proposals", "lessons"):
+        for folder in ("rules", "scripts", "docs", "proposals", "lessons"):
             shutil.copytree(SOURCE / folder, self.root / folder,
-                            ignore=shutil.ignore_patterns("__pycache__") if folder in ("rules", "scripts")
+                            ignore=shutil.ignore_patterns("__pycache__") if folder in ("rules", "scripts", "docs")
                             else lambda d, names: set(names) - {"TEMPLATE.md"})
-        for file in (".gitignore", "AGENTS.md"):
+        for file in (".gitignore", "AGENTS.md", "install.py"):
             shutil.copyfile(SOURCE / file, self.root / file)
         self.git("init", "-b", "main")
         self.git("add", ".")
@@ -47,16 +47,25 @@ class Workflow(unittest.TestCase):
         self.cli("publish", fails=True)
         self.assertFalse(self.home.exists())
         self.cli("publish", "--approved")
-        self.assertIn(str(self.root.resolve()), self.target.read_text())
+        self.assertNotIn(str(self.root.resolve()), self.target.read_text())
+        self.assertIn(str(self.root.resolve()), (self.home / "agent_rules/config.json").read_text())
 
     def test_restore_and_idempotence(self):
         self.home.mkdir()
         self.target.write_bytes(b"original")
-        self.assertIn("-original\n", self.cli("preview"))
+        preview = self.cli("preview")
+        self.assertIn("candidate/AGENTS.md", preview)
+        self.assertNotIn("original\n", preview)
         self.cli("publish", "--approved")
-        self.assertEqual(self.cli("preview"), "No changes needed")
+        self.assertTrue(self.target.read_bytes().startswith(b"original\n"))
         self.cli("publish", "--approved")
-        backup, = self.home.glob("AGENTS.md.bak-*")
+        backup, = (self.home / "agent_rules/backups").glob("*.md")
+        self.assertEqual(backup.read_bytes(), b"original")
+        self.cli("uninstall", "--approved")
+        self.assertEqual(self.target.read_bytes(), b"original")
+        backup = self.home / "AGENTS.md.bak-example"
+        backup.write_bytes(b"original")
+        self.target.write_bytes(b"changed")
         self.cli("restore", backup.name, "--approved")
         self.assertEqual(self.target.read_bytes(), b"original")
         self.cli("restore", "../AGENTS.md.bak-bad", "--approved", fails=True)
@@ -121,11 +130,14 @@ class Workflow(unittest.TestCase):
         self.assertFalse(self.home.exists())
         self.cli("publish", "--approved")
         self.assertIn("Up to date", self.cli("status"))
-        self.assertIn("Installed: 0.0.1", self.cli("status"))
+        heading = (self.root / "AGENTS.md").read_text().splitlines()[0]
+        version = heading.rsplit("(", 1)[1].rstrip(")")
+        self.assertIn(f"Installed: {version}", self.cli("status"))
         self.target.write_bytes(self.target.read_bytes() + b"extra")
-        self.assertIn("Content differs", self.cli("status"))
+        self.assertIn("Up to date", self.cli("status"))
+        self.assertTrue(self.target.read_bytes().endswith(b"extra"))
         self.target.write_text("legacy")
-        self.assertIn("Installed: unknown", self.cli("status"))
+        self.cli("status", fails=True)
 
     def test_stats_and_execution(self):
         self.cli("draft", "proposals", "demo")
@@ -233,3 +245,10 @@ class Workflow(unittest.TestCase):
                 self.git("add", "-f", name)
                 self.commit("fixture")
                 self.cli("audit", fails=True)
+
+    def test_workflow_is_part_of_installation_status(self):
+        self.cli("publish", "--approved")
+        guide = self.root / "docs/WORKFLOW.md"
+        guide.write_text(guide.read_text() + "New guide line.\n")
+        self.assertIn("Content differs", self.cli("status"))
+        self.assertIn("+New guide line.", self.cli("preview"))

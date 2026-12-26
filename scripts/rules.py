@@ -1,6 +1,5 @@
 """Build, review and install the Codex rules. Python 3.9+, standard library."""
 import argparse
-import difflib
 import os
 from pathlib import Path
 import re
@@ -10,24 +9,18 @@ import tempfile
 from datetime import datetime
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+import install
+from install import read as read_file, require, write as atomic
+
 MODULES = ("development", "execution", "environment", "structure", "resources",
            "security", "git", "testing", "evolution")
-VERSION = re.compile(rb"^# Codex Global Development Guidelines \((\d+\.\d+\.\d+)\)$", re.M)
+VERSION = install.TITLE
 PRIVATE = re.compile(
     r"/(?:Users|home)/[^/\s]+/|[A-Za-z]:[\\/]Users[\\/][^\s\\/]+[\\/]"
     r"|[\w.+-]{1,64}@[\w.-]{1,253}\.\w+|-----BEGIN (?:[A-Z0-9-]+ )*PRIVATE KEY"
     r"|(?:github_pat_|gh[pousr]_|sk-)[A-Za-z0-9_-]{16,}"
 )
-
-
-def require(condition, message):
-    if not condition:
-        raise ValueError(message)
-
-
-def read_file(path):
-    require(not path.is_symlink() and path.is_file(), f"Expected a regular file: {path.name}")
-    return path.read_bytes()
 
 
 def render():
@@ -60,30 +53,8 @@ def render():
     return data
 
 
-def atomic(path, data):
-    require(not path.is_symlink(), f"Refusing to overwrite symlink {path}")
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
-        name = Path(tmp.name)
-        try:
-            tmp.write(data)
-            tmp.close()
-            os.replace(name, path)
-        finally:
-            name.unlink(missing_ok=True)
-
-
 def git(*args):
     return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
-
-
-def check_draft_history():
-    require(Path(git("rev-parse", "--show-toplevel")).resolve() == ROOT, "Run in the rules repository")
-    require(git("rev-parse", "--is-shallow-repository") == "false",
-            "Incomplete history in shallow repository")
-    changes = git("--no-replace-objects", "log", "--full-history", "-m", "--format=%H",
-                  "HEAD", "--", ":(icase)lessons", ":(icase)proposals", ":(exclude)lessons/TEMPLATE.md",
-                  ":(exclude)proposals/TEMPLATE.md")
-    require(not changes, "Local draft in commit history. Review before publication.")
 
 
 def audit_tree(commit, seen):
@@ -117,7 +88,7 @@ def audit_tree(commit, seen):
 
 def audit():
     tip = git("rev-parse", "HEAD")
-    check_draft_history()
+    install.check_history(ROOT, tip)
     require(not git("status", "--porcelain", "--untracked-files=all"),
             "Uncommitted changes excluded. Review and rerun audit after committing.")
     commits = git("--no-replace-objects", "log", "-z", "--format=%H%n%ae%n%ce%n%B", tip)
@@ -146,28 +117,17 @@ def stats(data):
         print(f"{kind}: {count}")
 
 
-def status(home, data):
-    target = home / "AGENTS.md"
-    require(not target.is_symlink(), "Inspect global symlink manually")
-    print("Candidate:", VERSION.match(data).group(1).decode())
-    if not target.exists():
-        print("Not installed")
-        return
-    installed = read_file(target)
-    version = VERSION.match(installed)
-    print("Installed:", version.group(1).decode() if version else "unknown")
-    print("Up to date" if installed == data else "Content differs")
-
-
 def release_ready():
-    check_draft_history()
+    tip = git("rev-parse", "HEAD")
+    install.check_history(ROOT, tip)
     require(git("branch", "--show-current") == "main", "Publish only from the main branch")
     require(not git("status", "--porcelain", "--untracked-files=all"), "Review and commit working tree changes first")
     # Git status can omit tracked files marked assume-unchanged or skip-worktree.
-    for name in ("AGENTS.md", "scripts/rules.py", *(f"rules/{m}.md" for m in MODULES)):
+    for name in (*install.FILES, "install.py", "scripts/rules.py", *(f"rules/{m}.md" for m in MODULES)):
         committed = subprocess.check_output(["git", "--no-replace-objects", "cat-file", "blob",
-                                             f"HEAD:{name}"], cwd=ROOT)
+                                             f"{tip}:{name}"], cwd=ROOT)
         require(read_file(ROOT / name) == committed, f"File differs from HEAD: {name}")
+    return tip
 
 
 def draft(kind, slug):
@@ -183,18 +143,15 @@ def draft(kind, slug):
     print(path)
 
 
-def deploy(home, data, action):
+def restore_legacy(home, data):
+    require(not (home / "agent_rules/config.json").exists() and
+            not (home / "agent_rules/config.json").is_symlink(), "Use managed rollback instead")
     target = home / "AGENTS.md"
     require(not target.is_symlink(), "The global file is a symlink. Inspect it manually before proceeding.")
     old = read_file(target) if target.exists() else None
+    require(b"AGENT_RULES:" not in (old or b"") + data, "Use managed rollback instead")
     if data == old:
         print("No changes needed")
-        return
-    if action == "preview":
-        for line in difflib.unified_diff((old or b"").decode().splitlines(True),
-                                         data.decode().splitlines(True),
-                                         fromfile="installed", tofile="candidate"):
-            print(line, end="" if line.endswith("\n") else "\n\\ No newline at end of file\n")
         return
     home.mkdir(parents=True, exist_ok=True)
     if old is not None:
@@ -208,7 +165,10 @@ def deploy(home, data, action):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    if len(sys.argv) > 1 and sys.argv[1] in (
+            "install", "sync", "doctor", "rollback", "uninstall", "pause", "auto", "guide"):
+        return install.main()
+    parser = argparse.ArgumentParser(description=__doc__, epilog="See python3 install.py --help for installation commands.")
     commands = parser.add_subparsers(dest="action", required=True)
     for cmd, detail in (
         ("build", "Regenerate AGENTS.md from the rule modules"),
@@ -219,6 +179,8 @@ def main():
         ("audit", "Inspect committed history before a public push"),
     ):
         commands.add_parser(cmd, help=detail)
+    pack = commands.add_parser("package", help="Create a data-only offline ZIP")
+    pack.add_argument("output", type=Path)
     for cmd in ("publish", "restore"):
         sub = commands.add_parser(cmd, allow_abbrev=False, help=f"{cmd.capitalize()} global rules on this machine with approval")
         sub.add_argument("--approved", required=True, action="store_true", help="Use only with explicit user approval")
@@ -239,28 +201,41 @@ def main():
     if args.action == "restore":
         require(re.fullmatch(r"AGENTS\.md\.bak-[\w-]+", args.backup), "Invalid backup filename")
         backup = home / args.backup
-        return deploy(home, read_file(backup), args.action)
+        return restore_legacy(home, read_file(backup))
     data = render()
     entry = ROOT / "AGENTS.md"
     if args.action == "build":
         return atomic(entry, data)
     require(read_file(entry) == data, "Run build to synchronize AGENTS.md first")
     if args.action == "check":
-        print(f"All {len(MODULES)} modules match AGENTS.md. Basic checks passed.")
+        install.validate(install.working_files(ROOT))
+        print(f"All {len(MODULES)} modules match AGENTS.md. Package inputs verified.")
         return
     if args.action == "stats":
         return stats(data)
-    if args.action == "publish":
-        release_ready()
-    footer = f"\nUse the local rules repository at `{ROOT}` only to consult rules and record sanitized lessons as authorized.\n"
-    candidate = data + footer.encode()
-    if args.action == "status":
-        return status(home, candidate)
-    deploy(home, candidate, args.action)
+    if args.action == "package":
+        return install.package(ROOT, args.output)
+    app = install.Installation(home)
+    if args.action in ("status", "preview"):
+        files = install.working_files(ROOT)
+        version = install.validate(files)
+        print("Candidate:", version)
+        state = app.state()
+        installed = app.cached(state["history"][-1]) if state else {}
+        if args.action == "preview":
+            app.inspect(state)
+            return install.show_diff(installed, files)
+        app.report()
+        if state:
+            print("Up to date" if installed == files else "Content differs")
+        return
+    tip = release_ready()
+    return install.main(["sync" if app.state() else "install", "--source", "local",
+                         "--repo", str(ROOT), "--expect", tip, "--approved"])
 
 
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+    except (ValueError, OSError, KeyError, TypeError, IndexError, AttributeError, install.zipfile.BadZipFile, subprocess.CalledProcessError) as error:
         sys.exit(f"Operation aborted: {error}")

@@ -1,97 +1,93 @@
 # agent_rules
 
-**0.0.1 · Unreleased development version**
+**0.0.2 · Unreleased** — [English Codex guidelines](AGENTS.md) for CLI-first work, isolated environments, verification, and reviewed improvements. User communication defaults to Chinese. See the [agent workflow](docs/WORKFLOW.md) for session checks and private lessons.
 
-This repository manages global Codex development guidelines with Git. For everyday use, read [AGENTS.md](AGENTS.md). To change a rule, edit its source in [rules/](rules/) and rebuild the file. Lessons and proposals stay local until reviewed and never become active automatically.
+## Install
 
-The rules are written in English. Use the CLI whenever possible. Only switch to a GUI for steps the CLI cannot perform or verify. Codex defaults to Chinese when communicating with the user.
+Use Python 3.9+ and a reviewed copy of [install.py](install.py). GitHub and offline installs need neither Git nor a checkout. The installer uses the standard library. It targets `~/.codex` or an absolute `CODEX_HOME` outside this repository.
 
-## Getting started
+**Before the first 0.0.2 release**, use [an offline package](#maintain-and-package) with a temporary profile. The 0.0.1 baseline lacks the required files. Stable never falls back to main.
 
-You need Python 3.9 or later and Git 2.28 or later. The scripts use only the Python standard library. Run these commands from the repository root.
+Choose one preview command.
+
+| Source | Command |
+| --- | --- |
+| Latest stable release | `python3 install.py install` |
+| Specific stable release | `python3 install.py install --source stable --version 0.0.2` |
+| GitHub main | `python3 install.py install --source main` |
+| Local committed main, requires Git | `python3 install.py install --source local --repo .` |
+| Offline archive | `python3 install.py install --source ./rules.zip` |
+
+Review the source, update policy, revision, and file changes. Previews exclude surrounding personal instructions. After approval repeat the same command with `--expect REVISION --approved`. Replace REVISION with the exact commit ID or archive SHA-256 from the preview. The flag signals approval to the tool. It cannot verify consent.
+
+For an isolated offline trial, run these commands in a subshell with a fresh temporary profile. Keep this shell open to inspect the result.
 
 ```sh
+CODEX_HOME="$(mktemp -d)" || exit 1
+export CODEX_HOME
+python3 install.py install --source ./rules.zip
+# After review, replace REVISION with the printed archive checksum.
+python3 install.py install --source ./rules.zip --expect REVISION --approved
+```
+
+GitHub installs read one commit from `ly-huang/agent_rules` over HTTPS and verify blob IDs. For rate limits, retry later or supply a read-only `AGENT_RULES_GITHUB_TOKEN` through a secret manager. The tool never stores the token. Updates download data only. Review changes to the Python tool separately.
+
+## Use and update
+
+Set the tool path for the selected profile. Start a new Codex session to load changed rules.
+
+```sh
+tool="${CODEX_HOME:-$HOME/.codex}/agent_rules/scripts/install.py"
+python3 -I "$tool" status
+python3 -I "$tool" doctor
+python3 -I "$tool" guide
+```
+
+| Task | Arguments after `python3 -I "$tool"` |
+| --- | --- |
+| Preview saved source or switch source | `sync` or `sync --source stable` |
+| Apply reviewed changes | Repeat the preview arguments with `--expect REVISION --approved` |
+| Preview automatic updates | `sync --source stable --enable-auto` |
+| Run an authorized check | `auto` |
+| Stop automatic updates offline | `pause --approved` |
+| Restore previous cached rules and pause | `rollback --approved` |
+| Remove managed rules and configuration | `uninstall --approved` |
+
+**Automatic updates are off by default.** Enabling them authorizes future updates from that channel without individual review. Prefer stable. Main trusts every commit. Local follows the local main ref without pulling. A version pin disables automation and applies to one operation. ZIP updates are manual.
+
+When permitted, the agent runs `auto` at session start. Successful checks are spaced at least 24 hours apart. For predictable timing, an existing scheduler can run the same command. No service or hook is installed. Offline failures, automatic downgrades, and changed same-version stable tags leave active rules intact.
+
+### Personal instructions and recovery
+
+Only the `AGENT_RULES:BEGIN` through `AGENT_RULES:END` block in `AGENTS.md` is managed. Keep personal edits outside it. The profile's private `agent_rules/` directory holds configuration, backups, versions, drafts, and the standalone tool. Uninstall retains backups, versions, drafts, and the tool. It removes the global file only if it created it and nothing else remains.
+
+- For changed markers or managed text, preserve personal edits, compare against private backups, and restore the last managed block exactly. Run `doctor` to check the installation and global override.
+- After an interruption, inspect the target, cache, and config. Clear `update.lock` only after verifying no updater is running.
+- To migrate 0.0.1, back up the file and remove only the verified old rules and local footer. For pre-0.0.2 whole-file backups, `python3 scripts/rules.py restore AGENTS.md.bak-xxxxxxxx --approved` works only outside managed installations.
+
+## Maintain and package
+
+Maintainers need Git 2.28+ and Python 3.9+. Follow the [workflow](docs/WORKFLOW.md) and keep drafts private. Repository drafts use `python3 scripts/rules.py draft lessons SLUG` or `draft proposals SLUG`. Never force-add drafts. Browser uploads ignore Git exclusions.
+
+Start a candidate branch from clean main. Edit the relevant [module](rules/) and [changelog](CHANGELOG.md). Each module has one second-level heading and one rule per line beginning with `- MUST`, `- SHOULD`, or `- MAY`. Only [development.md](rules/development.md) contains the version and introduction.
+
+```sh
+python3 scripts/rules.py build
 python3 scripts/rules.py check
 python3 -m unittest discover -s tests -v
-python3 scripts/rules.py preview
-```
-
-Use an absolute `CODEX_HOME` outside the rules repository. Compare the preview with your current global configuration. The diff can contain private local information. Keep it out of public discussions.
-
-Once the user approves this release, run the following command from a clean `main` branch.
-
-```sh
-python3 scripts/rules.py publish --approved
-```
-
-The script writes to `~/.codex/AGENTS.md` by default. If you set `CODEX_HOME`, it writes to `$CODEX_HOME/AGENTS.md`. It appends the local repository path so other projects can find the guidelines and draft templates. Publish again if you move the repository.
-
-Publication compares the script, modules, and generated file byte for byte with HEAD. Both publication and restoration require the full `--approved` flag. The script verifies a backup of an existing regular file before replacing it in full. It skips identical content and refuses to overwrite a symbolic link. Start a new session to verify that Codex loaded the rules.
-
-## Rule modules
-
-| Module | Scope |
-| --- | --- |
-| [Development](rules/development.md) | Goals, reuse, and failure diagnosis |
-| [Execution](rules/execution.md) | CLI requirement, task size, risk, and recovery |
-| [Environments](rules/environment.md) | Dependency isolation, lockfiles, and runtimes |
-| [Files](rules/structure.md) | Directory layout, assets, caches, and temporary files |
-| [Resources](rules/resources.md) | Cost, storage, checkpoints, and progress |
-| [Security](rules/security.md) | Permissions, sensitive information, and publication |
-| [Git](rules/git.md) | Preserving work, committing, and pushing |
-| [Verification](rules/testing.md) | Testing, acceptance criteria, and session handoff |
-| [Rule changes](rules/evolution.md) | Sanitized lessons, candidate rules, and human review |
-
-## Turning project experience into rules
-
-1. After a substantial task, look for reusable lessons. Keep project-specific commands in their original project. Remove sensitive details and check existing records for duplicates. Only with explicit write authorization, create the relevant draft and edit the file at the path printed by the command. The template must be a regular file and Git must ignore the destination.
-
-   ```sh
-   python3 scripts/rules.py draft lessons isolated-dependencies
-   python3 scripts/rules.py draft proposals isolated-dependencies
-   ```
-
-2. A lesson can stand alone. Create a proposal only if a global rule needs to change. Include evidence, counterexamples, scope, and the smallest useful change. Check all modules for conflicting instructions. Give each module one second-level heading and put each rule on one line starting with `- MUST`, `- SHOULD`, or `- MAY`. Only the first module contains the title and introduction. The script checks basic formatting, duplicate rules, merge markers, and some patterns of sensitive information. Review meaning and privacy manually.
-3. Start a candidate branch from a clean `main`. Edit the relevant module and update [CHANGELOG.md](CHANGELOG.md). For example, to change an environment rule, run the following commands.
-
-   ```sh
-   git switch -c candidate/isolated-dependencies
-   # Edit rules/environment.md and CHANGELOG.md.
-   python3 scripts/rules.py build
-   python3 scripts/rules.py check
-   python3 -m unittest discover -s tests -v
-   git diff --check
-   git diff -- rules/environment.md AGENTS.md CHANGELOG.md
-   ```
-
-4. Review and commit only the relevant files. Ask the user to review the diff and approve the merge into `main`. Preview again and publish only within the approved scope. Relaxing security restrictions, expanding permissions, and pushing to a remote require explicit authorization. The script never merges or pushes. The `--approved` flag only signals that the operator has obtained approval. The script cannot verify consent.
-5. If another project cannot write to this repository, include a sanitized suggestion in the handoff. Global instructions prompt this review during a session. There is no background monitoring or automatic data collection.
-
-**Public repositories** — Git ignores everything in `lessons/` and `proposals/` except the templates by default. Never force-add drafts. Review every outgoing commit and file before pushing. Browser uploads do not apply local Git ignore rules.
-
-## Reviewing changes
-
-Run these commands from the repository root. They do not install rules or contact a remote.
-
-```sh
-python3 scripts/rules.py status
 python3 scripts/rules.py stats
-python3 scripts/rules.py audit
+python3 scripts/rules.py status
+python3 scripts/rules.py preview
+git diff --check
+python3 scripts/rules.py package ./rules.zip
 ```
 
-- `status` compares the candidate with the installed file, including the local repository path. A matching version can still have different content. The version comes from the heading in `rules/development.md`.
-- `stats` counts modules, rule bullets, generated bytes, and local Markdown drafts by kind. Compare these figures before and after a change to control context growth.
-- Before a public push, verify the intended branch and run `audit` on the exact committed tip. It checks **all history reachable from HEAD**, including merged and deleted files. It rejects shallow history, uncommitted changes, drafts, links, submodules, binary or non-UTF-8 content, files over 2 MiB, selected sensitive filenames, and common patterns for home paths, email addresses, keys, and tokens. It checks commit messages and author and committer email addresses. It stops at the first problem. Review large files separately. GitHub noreply commit addresses and the synthetic test identity are allowed. Local `publish` also requires complete history free of committed drafts.
-- Audit each intended branch tip separately. Other refs, tag messages, and ignored local files are outside this check. Review identities, diffs, and history manually. Pattern checks cannot certify privacy. An audit neither grants push permission nor runs automatically on push.
+`stats` reports rule and draft counts and generated bytes. `status` compares all four candidate files with the installed cache. `preview` shows working-tree changes. Use the standalone installer's preview for the exact source revision. Legacy `publish --approved` selects local main after checking history, cleanliness, and tracked inputs.
 
-During maintenance, compare repeat errors, corrections, and rework with earlier evidence. Choose `ADD`, `MODIFY`, `MERGE`, `DEPRECATE`, or `REMOVE` in the proposal. Record the expected benefit and check it against later tasks. Revisit obsolete rules and request approval before changing active guidance.
+Distribute the reviewed installer alongside the ZIP. The reproducible archive contains only the rules, workflow, two templates, and a SHA-256 manifest. Verify the printed archive checksum through a trusted channel. Internal checksums detect damage but cannot establish authorship. Keep distribution files out of commits.
 
-## Rollback
+### Review and release
 
-To restore a local backup, use the filename printed during publication without its directory. The script backs up the current file before replacing it.
+Review the diff and stage only intended files. Obtain separate authorization for merging, pushing, and publishing. Before a public push, run `python3 scripts/rules.py audit` on each clean committed tip. It scans reachable history including merged and deleted files, commit messages, and email addresses. It rejects shallow history, tracked drafts, links, submodules, binary or non-UTF-8 files, files over 2 MiB, and selected sensitive patterns.
 
-```sh
-python3 scripts/rules.py restore AGENTS.md.bak-xxxxxxxx --approved
-```
-
-If the first installation had no previous file, move the installed file to a backup location to undo the installation. To reverse a shared change permanently, obtain approval, run `git revert <commit>`, then repeat the checks, tests, preview, and approved publication. Restoring a local backup leaves Git history unchanged.
+Review identities, contents, tags, and other refs manually. An audit cannot guarantee privacy or grant approval. To publish stable, create an approved non-draft, non-prerelease GitHub release tagged `vX.Y.Z` matching the rules heading. A push alone does not publish stable. To reverse shared changes, review a Git revert and repeat verification.

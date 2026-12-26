@@ -1,6 +1,14 @@
 # Changelog
 
-## 0.0.1 (unreleased development version)
+## 0.0.2 (unreleased development version)
+
+- Add a standalone installer for GitHub stable releases, GitHub main, local main, and verified offline archives.
+- Preserve personal instructions with managed sections, conflict detection, private backups, cached rollback, and uninstall.
+- Add opt-in session-based updates, installation diagnostics, and a cached workflow for private lessons and proposals without a checkout.
+- Make ZIP output reproducible. Preview all four managed files without displaying personal instructions.
+- Keep older repository commands available and protect managed installations from whole-file restore.
+
+## 0.0.1 (development baseline)
 
 - Generate English guidelines from nine modules. Keep Chinese as the default conversation language.
 - Require CLI use wherever possible. Limit GUI use to steps that cannot be performed or verified from the CLI.

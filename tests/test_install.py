@@ -1,0 +1,310 @@
+import base64
+from contextlib import redirect_stdout
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+import urllib.error
+import zipfile
+
+import install
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class Standalone(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name).resolve()
+        self.home = self.tmp / "codex"
+        self.target = self.home / "AGENTS.md"
+        self.root = self.home / "agent_rules"
+        self.tool = self.root / "scripts/install.py"
+        self.config = self.root / "config.json"
+        env = patch.dict(os.environ, CODEX_HOME=str(self.home))
+        env.start()
+        self.addCleanup(env.stop)
+        self.source = self.tmp / "source"
+        for name in install.FILES:
+            path = self.source / name
+            path.parent.mkdir(exist_ok=True, parents=True)
+            shutil.copyfile(ROOT / name, path)
+        # Version transitions use a fixed fixture independent of the repository release.
+        rules = self.source / "AGENTS.md"
+        title = b"# Codex Global Development Guidelines (0.0.2)\n"
+        rules.write_bytes(install.TITLE.sub(title, rules.read_bytes(), count=1))
+        self.archive = self.bundle("first.zip")
+        self.initial = ("install", "--source", self.archive, "--approved")
+
+    def bundle(self, name):
+        path = self.tmp / name
+        with redirect_stdout(io.StringIO()):
+            install.package(self.source, path)
+        return str(path)
+
+    def run_tool(self, *args):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            install.main(list(args))
+        return out.getvalue()
+
+    def test_without_git_or_repository(self):
+        self.assertIn("Preview only", self.run_tool(*self.initial[:-1]))
+        self.assertFalse(self.home.exists())
+        self.run_tool(*self.initial)
+        shutil.rmtree(self.source)
+        Path(self.archive).unlink()
+        def isolated(*args):
+            return subprocess.check_output([sys.executable, "-I", str(self.tool), *args],
+                                           cwd=self.tmp, env=dict(os.environ, PATH=""), text=True)
+        self.assertIn("verified", isolated("doctor"))
+        self.assertIn("Learning", isolated("guide"))
+        self.assertIn("disabled", isolated("auto"))
+        draft = Path(isolated("draft", "lessons", "demo").strip())
+        self.assertEqual(draft.read_bytes(), (ROOT / "lessons/TEMPLATE.md").read_bytes())
+        self.assertEqual(draft.stat().st_mode & 0o077, 0)
+        isolated("uninstall", "--approved")
+        self.assertFalse(self.target.exists())
+        self.assertTrue(draft.exists())
+
+    def test_personal_content_and_rollback(self):
+        self.home.mkdir()
+        original = b"personal\r\nno final newline"
+        self.target.write_bytes(original)
+        self.run_tool(*self.initial)
+        first = self.target.read_bytes()
+        self.assertTrue(first.startswith(original + b"\n"))
+        self.assertNotIn(str(ROOT).encode(), first)
+        self.run_tool("sync", "--approved")
+        self.assertEqual(len(list((self.root / "backups").iterdir())), 1)
+        suffix = b"\n# Other\r\n"
+        self.target.write_bytes(first + suffix)
+        path = self.source / "AGENTS.md"
+        path.write_text(path.read_text().replace("0.0.2", "0.0.3"))
+        second = self.bundle("second.zip")
+        self.run_tool("sync", "--source", second, "--approved")
+        self.assertIn(b"0.0.3", self.target.read_bytes())
+        self.assertTrue(self.target.read_bytes().endswith(suffix))
+        self.run_tool("rollback", "--approved")
+        self.assertEqual(self.target.read_bytes(), first + suffix)
+        self.run_tool("uninstall", "--approved")
+        self.assertEqual(self.target.read_bytes(), original + suffix)
+
+    def test_conflicts(self):
+        self.run_tool(*self.initial)
+        original = self.target.read_bytes()
+        for changed in (original.replace(b"MUST", b"may"), original[:-5],
+                        original + install.BEGIN, b"missing"):
+            self.target.write_bytes(changed)
+            for action in ("sync", "uninstall"):
+                with self.assertRaises(ValueError):
+                    self.run_tool(action, "--approved")
+                self.assertEqual(self.target.read_bytes(), changed)
+
+    def test_failure_restores_content(self):
+        self.run_tool(*self.initial)
+        original, config = self.target.read_bytes(), self.config.read_bytes()
+        path = self.source / "AGENTS.md"
+        path.write_text(path.read_text() + "- MUST test.\n")
+        second = self.bundle("new.zip")
+        write = install.write
+        def fail(path, data):
+            if path == self.config and data != config:
+                raise OSError("simulated config error")
+            write(path, data)
+        with patch.object(install, "write", fail), self.assertRaises(OSError):
+            self.run_tool("sync", "--source", second, "--approved")
+        self.assertEqual(self.target.read_bytes(), original)
+        self.assertEqual(self.config.read_bytes(), config)
+        self.assertIn("verified", self.run_tool("doctor"))
+
+    def test_unsafe_archive_and_checksum(self):
+        with zipfile.ZipFile(self.archive, "a") as z:
+            z.writestr("../escape", b"bad")
+        with self.assertRaises(ValueError):
+            self.run_tool(*self.initial)
+        self.assertFalse((self.tmp / "escape").exists())
+        with zipfile.ZipFile(self.archive, "w") as z:
+            for name in install.FILES:
+                z.writestr(name, (ROOT / name).read_bytes())
+            z.writestr("manifest.json", b"{}")
+        with self.assertRaisesRegex(ValueError, "integrity"):
+            self.run_tool(*self.initial)
+        self.assertFalse(self.home.exists())
+
+    def test_cache_and_override(self):
+        self.run_tool(*self.initial)
+        override = self.home / "AGENTS.override.md"
+        override.write_text("override")
+        with self.assertRaisesRegex(ValueError, "override"):
+            self.run_tool("doctor")
+        override.unlink()
+        cache, = (self.root / "versions").iterdir()
+        cache.write_bytes(b"invalid")
+        with self.assertRaisesRegex(ValueError, "damaged"):
+            self.run_tool("sync", "--approved")
+
+    def test_remote_and_auto(self):
+        version = "0.0.2"
+        def simulate(endpoint):
+            if endpoint.startswith("/releases/"):
+                return dict(tag_name="v" + version, draft=False, prerelease=False)
+            if endpoint.startswith("/commits/"):
+                return dict(sha=version[-1] * 40)
+            name, revision = endpoint[len("/contents/"):].split("?ref=")
+            self.assertEqual(revision, version[-1] * 40)
+            data = (self.source / name).read_bytes().replace(b"0.0.2", version.encode())
+            oid = hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+            return dict(type="file", path=name, encoding="base64", size=len(data),
+                        sha=oid, content=base64.b64encode(data).decode())
+        with patch.object(install, "api", side_effect=simulate):
+            self.assertIn("Preview", self.run_tool("install", "--source", "main"))
+            with self.assertRaisesRegex(ValueError, "Revision changed"):
+                self.run_tool("install", "--expect", "0" * 40, "--approved")
+            self.run_tool("install", "--source", "github", "--enable-auto", "--approved")
+            version = "0.0.3"
+            self.assertIn("24 hours", self.run_tool("auto"))
+            checked = json.loads(self.config.read_bytes())["checked"]
+            with patch.object(install.time, "time", return_value=checked + 90000):
+                self.run_tool("auto")
+            self.assertIn(b"0.0.3", self.target.read_bytes())
+            self.run_tool("pause", "--approved")
+            self.assertIn("disabled", self.run_tool("auto"))
+
+    def test_no_stable_fallback(self):
+        error = urllib.error.HTTPError("fixture", 404, "missing", {}, None)
+        with patch.object(install, "api", side_effect=error) as fetch:
+            with self.assertRaisesRegex(ValueError, "No matching stable"):
+                self.run_tool("install", "--approved")
+            fetch.assert_called_once_with("/releases/latest")
+        self.assertFalse(self.home.exists())
+
+    def test_network_failure_keeps_install(self):
+        self.run_tool(*self.initial)
+        original, config = self.target.read_bytes(), self.config.read_bytes()
+        with patch.object(install, "api", side_effect=OSError("offline")), self.assertRaises(OSError):
+            self.run_tool("sync", "--source", "main", "--approved")
+        self.assertEqual(self.target.read_bytes(), original)
+        self.assertEqual(self.config.read_bytes(), config)
+
+    def test_local_reads_only_main_and_syncs_when_due(self):
+        def git(*args):
+            return subprocess.check_output(["git", "-c", "user.name=Test", "-c",
+                                            "user.email=test@example.invalid", *args], cwd=self.source)
+        git("init", "-q", "-b", "main")
+        git("add", ".")
+        git("commit", "-qm", "initial")
+        git("switch", "-qc", "candidate")
+        path = self.source / "AGENTS.md"
+        path.write_text(path.read_text() + "- MUST test reviewed changes.\n")
+        git("commit", "-qam", "candidate")
+        self.run_tool("install", "--source", "local", "--repo", str(self.source),
+                      "--enable-auto", "--approved")
+        self.assertNotIn(b"test reviewed changes", self.target.read_bytes())
+        git("switch", "-q", "main")
+        git("merge", "--ff-only", "candidate")
+        with patch.object(install.time, "time", return_value=install.time.time() + 90000):
+            self.run_tool("auto")
+        self.assertIn(b"test reviewed changes", self.target.read_bytes())
+        original = self.target.read_bytes()
+        self.source.rename(self.tmp / "renamed")
+        shutil.copyfile(self.archive, self.source)
+        with patch.object(install.time, "time", return_value=install.time.time() + 180000):
+            with self.assertRaisesRegex(ValueError, "changed type"):
+                self.run_tool("auto")
+        self.assertEqual(self.target.read_bytes(), original)
+        self.run_tool("rollback", "--approved")
+        self.assertNotIn(b"test reviewed changes", self.target.read_bytes())
+        self.assertIn("disabled", self.run_tool("auto"))
+
+    def test_personal_edits_survive_sync(self):
+        self.run_tool(*self.initial)
+        self.target.write_bytes(b"personal\n" + self.target.read_bytes() + b"\nmore")
+        self.run_tool("sync", "--approved")
+        self.run_tool("uninstall", "--approved")
+        self.assertEqual(self.target.read_bytes(), b"personal\n\nmore")
+
+    def test_reject_link_and_unknown_managed_section(self):
+        self.home.mkdir()
+        self.target.symlink_to(self.tmp / "missing")
+        with self.assertRaises(ValueError):
+            self.run_tool(*self.initial)
+        self.target.unlink()
+        for content in (install.BEGIN, b"# Codex Global Development Guidelines (0.0.1)"):
+            self.target.write_bytes(content)
+            with self.assertRaises(ValueError):
+                self.run_tool(*self.initial)
+            self.assertEqual(self.target.read_bytes(), content)
+
+    def test_invalid_remote_blob(self):
+        with patch.object(install, "api", side_effect=[
+                {"sha": "a" * 40},
+                dict(path="AGENTS.md", type="file", encoding="base64",
+                     content="WA==", sha="0" * 40, size=1)]):
+            with self.assertRaisesRegex(ValueError, "blob mismatch"):
+                self.run_tool("--source", "main", "--approved")
+        self.assertFalse(self.home.exists())
+
+    def test_preview_excludes_private_text_and_shows_guide_changes(self):
+        self.home.mkdir()
+        self.target.write_bytes(b"personal-only")
+        preview = self.run_tool(*self.initial[:-1])
+        self.assertNotIn("personal-only", preview)
+        self.assertIn("candidate/AGENTS.md", preview)
+        self.run_tool(*self.initial)
+        self.target.write_bytes(self.target.read_bytes() + b"\nprivate-last-line")
+        guide = self.source / "docs/WORKFLOW.md"
+        guide.write_text(guide.read_text() + "Updated instructions.\n")
+        before = self.target.read_bytes(), self.config.read_bytes()
+        preview = self.run_tool("sync", "--source", self.bundle("guide.zip"))
+        self.assertIn("+Updated instructions.", preview)
+        self.assertNotIn("personal-only", preview)
+        self.assertNotIn("private-last-line", preview)
+        self.assertNotIn("candidate/AGENTS.md", preview)
+        self.assertEqual(before, (self.target.read_bytes(), self.config.read_bytes()))
+
+    def test_reproducible_archives(self):
+        with patch.object(install.time, "time", return_value=install.time.time() + 86400):
+            second = self.bundle("again.zip")
+        self.assertEqual(Path(self.archive).read_bytes(), Path(second).read_bytes())
+
+    def test_update_lock_prevents_partial_install(self):
+        self.root.mkdir(parents=True)
+        guard = self.root / "update.lock"
+        guard.touch()
+        with self.assertRaises(FileExistsError):
+            self.run_tool(*self.initial)
+        self.assertTrue(guard.exists())
+        self.assertFalse(self.tool.exists())
+        self.assertFalse(self.config.exists())
+        self.assertFalse(self.target.exists())
+
+    def test_automatic_downgrade_and_retag(self):
+        files = {name: (self.source / name).read_bytes() for name in install.FILES}
+        with patch.object(install, "source_files", return_value=(files, "1"*40)):
+            self.run_tool("install", "--enable-auto", "--approved")
+        snapshot = self.target.read_bytes(), self.config.read_bytes()
+        with patch.object(install.time, "time", return_value=install.time.time() + 90000):
+            with patch.object(install, "source_files", return_value=(files, "2"*40)):
+                with self.assertRaisesRegex(ValueError, "tag changed"):
+                    self.run_tool("auto")
+                files["AGENTS.md"] = files["AGENTS.md"].replace(b"0.0.2", b"0.0.1")
+                with self.assertRaisesRegex(ValueError, "downgrade"):
+                    self.run_tool("auto")
+        self.assertEqual(snapshot, (self.target.read_bytes(), self.config.read_bytes()))
+
+    def test_package_rejects_linked_directory(self):
+        docs = self.source / "docs"
+        docs.rename(self.tmp / "other")
+        docs.symlink_to(self.tmp / "other", target_is_directory=True)
+        with self.assertRaisesRegex(ValueError, "linked parent"):
+            self.bundle("linked.zip")
+        self.assertFalse((self.tmp / "linked.zip").exists())

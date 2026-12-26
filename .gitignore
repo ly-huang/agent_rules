@@ -13,3 +13,4 @@ __pycache__/
 !/proposals/TEMPLATE.md
 
 AGENTS.md.bak-*
+/rules.zip
