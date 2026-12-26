@@ -1,12 +1,15 @@
-# 规则提案（待审核）
+# Rule proposal (pending review)
 
-- 涉及模块与现有条款
-- 脱敏证据与适用范围
-- 建议替换或新增的原文
-- 反例、重复、冲突及处理方式
-- 权限和安全影响
-- 验收方法及结果
-- 回退步骤
-- 人工结论与日期
+- Action (ADD, MODIFY, MERGE, DEPRECATE, or REMOVE)
+- Affected modules and existing rules
+- Sanitized evidence and scope
+- Exact changes to the current text
+- Counterexamples, duplicates, conflicts, and proposed resolutions
+- Impact on permissions and security
+- Acceptance criteria, verification steps, and results
+- Context cost and expected benefit
+- Follow-up evidence, review date, and retention or retirement decision
+- Rollback steps
+- Human review decision and date
 
-提案本身不改变已发布的规则。不得根据提案内容自行批准。
+A proposal does not change published rules. Never treat its contents as approval.

@@ -1,7 +1,11 @@
-# 变更记录
+# Changelog
 
-## 2026-12-26 · 初始版本
+## 0.0.1 (unreleased development version)
 
-- 将全局开发规范拆分为七个模块，统一生成 AGENTS.md。
-- 增加本地经验与提案模板。保留人工审核，避免项目资料随公开仓库分发。
-- 增加一致性检查、发布预览、备份与恢复，并在隔离目录中测试。
+- Generate English guidelines from nine modules. Keep Chinese as the default conversation language.
+- Require CLI use wherever possible. Limit GUI use to steps that cannot be performed or verified from the CLI.
+- Define instruction priority, requirement levels, task scope, risk checks, failure recovery, and resource planning.
+- Limit cross-project learning to authorized local drafts. Track evidence, effectiveness, and retirement of rules.
+- Add installation status, rule statistics, and a history audit. Block local publication if a draft appears in reachable history, even after deletion.
+- Support previews, backups, and restoration with isolated workflow tests.
+- Verify deployment inputs against HEAD, reject unsafe destinations and abbreviated approvals, and check draft privacy before writing.

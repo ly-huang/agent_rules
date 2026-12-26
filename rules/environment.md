@@ -1,5 +1,5 @@
-## 环境与依赖
-- 优先复用并核对项目现有环境。Python 使用项目专属虚拟环境（如 .venv），安装前确认解释器路径。Node.js 使用项目本地依赖及锁文件对应的包管理器。其他技术栈采用等效隔离方式。
-- 未经明确授权，不向系统或用户全局安装依赖，不改系统设置、全局环境变量、Shell 启动配置或其他项目。若隔离环境不可用，先排查，禁止自动退回全局安装。
-- 优先用标准库和已有依赖。新增依赖需有明确用途，按项目惯例维护依赖声明与锁文件。避免无关升级，记录复现所需的版本、安装和启动方法。
-- 对需要系统服务或特殊运行时的项目，按需采用容器或其他隔离方案。区分开发、测试和生产环境，测试使用隔离数据。
+## Environments and dependencies
+- MUST check and reuse suitable project environments. For Python dependencies, verify the project virtual environment's interpreter before installing. For Node.js, use local packages and the lockfile's package manager. Isolate other stacks equivalently.
+- MUST obtain explicit approval for system-wide or user-wide installs, system settings, global environment variables, shell startup files, or changes to other projects. Diagnose isolation failures without falling back to global installs.
+- SHOULD prefer standard libraries and existing dependencies. Justify additions, update manifests and lockfiles, avoid unrelated upgrades, and document versions, setup, and startup.
+- SHOULD isolate special runtimes and services with containers or equivalent tools as needed. Separate development, test, and production. Use isolated test data.

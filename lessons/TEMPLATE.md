@@ -1,9 +1,9 @@
-# 经验记录
+# Lesson
 
-- 适用场景与触发条件
-- 可复现的现象与根因
-- 处理方法与验证证据
-- 反例与局限
-- 已有同类记录及是否值得提案
+- Applicable scenarios and triggers
+- Reproducible behavior and root cause
+- Solution and verification evidence
+- Counterexamples and limitations
+- Related records and whether a proposal is warranted
 
-仅保留脱敏后的通用描述。不要复制项目名、路径、源码、对话、日志或真实数据。
+Keep only sanitized, general descriptions. Omit project names, paths, source code, conversations, logs, and real data.

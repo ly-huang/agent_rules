@@ -1,5 +1,5 @@
-## 验证与交接
-- 修改后先运行相关测试，再按风险扩大检查。修复缺陷应尽量复现问题并做回归验证。界面检查真实渲染及关键交互，生成文件检查能否打开和使用，数据处理核对数量、完整性与计算结果。
-- 交付前检查最终差异、无关文件、敏感信息、环境变更和遗留进程。只报告实际完成的验证，说明未验证项、原因及影响。
-- 长期项目沿用已有记录。若缺少记录且后续需要接手，在 README 或 docs/PROGRESS.md 简要维护当前状态、验证结果、待解决问题和下一步，重要决策记录原因。更新已有内容，避免重复日志。
-- 新会话结合记录与实际文件核实进度。项目专属命令和限制放在项目 AGENTS.md，保持全局规则通用，不把单个项目状态写入全局配置。
+## Verification and handoff
+- MUST verify the result against acceptance criteria. Start with relevant tests and expand by risk. Reproduce bugs where possible and check for regressions. Check rendered UI and key interactions, open generated files, and validate data counts, completeness, and calculations as applicable.
+- MUST review the final diff, stray files, sensitive information, environment changes, and remaining processes. Report only checks performed. Explain verification gaps and their impact.
+- SHOULD update existing notes for ongoing work. If a handoff needs new notes, use the README or `docs/PROGRESS.md`. Summarize status, evidence, open issues, decisions, rationale, and next steps.
+- SHOULD verify handoff notes against files when resuming. Keep project commands and restrictions in the project's `AGENTS.md` and project state out of global configuration.

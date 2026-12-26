@@ -1,10 +1,14 @@
 # agent_rules
 
-一套可审阅、可回退的 Codex 全局开发规范。日常使用只需 [AGENTS.md](AGENTS.md)。修改规则时编辑 [rules](rules) 里的模块，再生成入口文件。经验和提案不会自动进入全局规则。
+**0.0.1 · Unreleased development version**
 
-## 首次使用
+This repository manages global Codex development guidelines with Git. For everyday use, read [AGENTS.md](AGENTS.md). To change a rule, edit its source in [rules/](rules/) and rebuild the file. Lessons and proposals stay local until reviewed and never become active automatically.
 
-需要 Python 3.9 以上版本和 Git 2.28 以上版本，无第三方依赖。在仓库根目录执行以下命令。
+The rules are written in English. Use the CLI whenever possible. Only switch to a GUI for steps the CLI cannot perform or verify. Codex defaults to Chinese when communicating with the user.
+
+## Getting started
+
+You need Python 3.9 or later and Git 2.28 or later. The scripts use only the Python standard library. Run these commands from the repository root.
 
 ```sh
 python3 scripts/rules.py check
@@ -12,41 +16,47 @@ python3 -m unittest discover -s tests -v
 python3 scripts/rules.py preview
 ```
 
-核对预览和已有全局配置。预览可能包含本机私有内容，请勿粘贴到公开讨论。用户批准本次发布后，在干净的 main 分支执行以下命令。
+Use an absolute `CODEX_HOME` outside the rules repository. Compare the preview with your current global configuration. The diff can contain private local information. Keep it out of public discussions.
+
+Once the user approves this release, run the following command from a clean `main` branch.
 
 ```sh
 python3 scripts/rules.py publish --approved
 ```
 
-默认写入 `~/.codex/AGENTS.md`。如已设置 `CODEX_HOME`，则写入该目录。发布时追加本机规则仓库位置，便于后续项目找到记录入口。仓库移动后重新发布。已有普通文件会先备份再整体替换，内容相同时跳过，不覆盖符号链接。请在新会话中核实生效情况。
+The script writes to `~/.codex/AGENTS.md` by default. If you set `CODEX_HOME`, it writes to `$CODEX_HOME/AGENTS.md`. It appends the local repository path so other projects can find the guidelines and draft templates. Publish again if you move the repository.
 
-## 规则从哪里来
+Publication compares the script, modules, and generated file byte for byte with HEAD. Both publication and restoration require the full `--approved` flag. The script verifies a backup of an existing regular file before replacing it in full. It skips identical content and refuses to overwrite a symbolic link. Start a new session to verify that Codex loaded the rules.
 
-| 模块 | 管理内容 |
+## Rule modules
+
+| Module | Scope |
 | --- | --- |
-| [开发](rules/development.md) | 确认目标、复用实现、诊断失败 |
-| [环境](rules/environment.md) | 依赖隔离、锁文件、运行环境 |
-| [结构](rules/structure.md) | 目录、素材、缓存和临时文件 |
-| [安全](rules/security.md) | 权限、敏感信息、对外发布 |
-| [Git](rules/git.md) | 工作区保护、提交和推送 |
-| [验证](rules/testing.md) | 测试、验收与跨会话交接 |
-| [迭代](rules/evolution.md) | 脱敏复盘、候选规则与人工审核 |
+| [Development](rules/development.md) | Goals, reuse, and failure diagnosis |
+| [Execution](rules/execution.md) | CLI requirement, task size, risk, and recovery |
+| [Environments](rules/environment.md) | Dependency isolation, lockfiles, and runtimes |
+| [Files](rules/structure.md) | Directory layout, assets, caches, and temporary files |
+| [Resources](rules/resources.md) | Cost, storage, checkpoints, and progress |
+| [Security](rules/security.md) | Permissions, sensitive information, and publication |
+| [Git](rules/git.md) | Preserving work, committing, and pushing |
+| [Verification](rules/testing.md) | Testing, acceptance criteria, and session handoff |
+| [Rule changes](rules/evolution.md) | Sanitized lessons, candidate rules, and human review |
 
-## 从项目经验到正式规则
+## Turning project experience into rules
 
-1. 重要任务结束后，AI 先检查是否有新的可复用经验。项目专属命令留在原项目。跨项目记录仅写脱敏摘要，查重后用以下命令创建模板并填写输出路径中的文件。
+1. After a substantial task, look for reusable lessons. Keep project-specific commands in their original project. Remove sensitive details and check existing records for duplicates. Only with explicit write authorization, create the relevant draft and edit the file at the path printed by the command. The template must be a regular file and Git must ignore the destination.
 
    ```sh
    python3 scripts/rules.py draft lessons isolated-dependencies
    python3 scripts/rules.py draft proposals isolated-dependencies
    ```
 
-2. 经验可独立保存。有必要调整全局规则时才创建提案。列出证据、反例、适用范围和最小修改，对照七个模块检查语义冲突。脚本只检查基础格式、重复条款、合并标记和部分敏感信息，无法判断语义或保证脱敏。
-3. 在干净的 main 上创建候选分支，修改对应模块并更新 [CHANGELOG.md](CHANGELOG.md)。以下示例针对环境规则。
+2. A lesson can stand alone. Create a proposal only if a global rule needs to change. Include evidence, counterexamples, scope, and the smallest useful change. Check all modules for conflicting instructions. Give each module one second-level heading and put each rule on one line starting with `- MUST`, `- SHOULD`, or `- MAY`. Only the first module contains the title and introduction. The script checks basic formatting, duplicate rules, merge markers, and some patterns of sensitive information. Review meaning and privacy manually.
+3. Start a candidate branch from a clean `main`. Edit the relevant module and update [CHANGELOG.md](CHANGELOG.md). For example, to change an environment rule, run the following commands.
 
    ```sh
    git switch -c candidate/isolated-dependencies
-   # 编辑 rules/environment.md 和 CHANGELOG.md
+   # Edit rules/environment.md and CHANGELOG.md.
    python3 scripts/rules.py build
    python3 scripts/rules.py check
    python3 -m unittest discover -s tests -v
@@ -54,17 +64,34 @@ python3 scripts/rules.py publish --approved
    git diff -- rules/environment.md AGENTS.md CHANGELOG.md
    ```
 
-4. 复核后只提交相关文件。由用户审核实际差异，确认后合入 main，重新预览并按批准范围发布。降低安全限制、扩大权限和远程推送均需明确授权。脚本不会自动合并或推送，`--approved` 仅表示操作者已取得授权。
-5. 在其他项目没有写入权限时，AI 在交接中给出脱敏建议即可。这里的复盘依靠会话中的全局指令触发，没有后台监控或自动采集。
+4. Review and commit only the relevant files. Ask the user to review the diff and approve the merge into `main`. Preview again and publish only within the approved scope. Relaxing security restrictions, expanding permissions, and pushing to a remote require explicit authorization. The script never merges or pushes. The `--approved` flag only signals that the operator has obtained approval. The script cannot verify consent.
+5. If another project cannot write to this repository, include a sanitized suggestion in the handoff. Global instructions prompt this review during a session. There is no background monitoring or automatic data collection.
 
-**公开仓库注意事项**　Git 默认忽略 lessons 和 proposals 中除模板外的文件。不要强制添加草稿。推送前检查待发布的全部提交和文件，网页上传不会读取本地忽略规则。
+**Public repositories** — Git ignores everything in `lessons/` and `proposals/` except the templates by default. Never force-add drafts. Review every outgoing commit and file before pushing. Browser uploads do not apply local Git ignore rules.
 
-## 回退
+## Reviewing changes
 
-临时恢复时，使用发布时打印的备份文件名，省略目录。恢复会先备份当前版本。
+Run these commands from the repository root. They do not install rules or contact a remote.
+
+```sh
+python3 scripts/rules.py status
+python3 scripts/rules.py stats
+python3 scripts/rules.py audit
+```
+
+- `status` compares the candidate with the installed file, including the local repository path. A matching version can still have different content. The version comes from the heading in `rules/development.md`.
+- `stats` counts modules, rule bullets, generated bytes, and local Markdown drafts by kind. Compare these figures before and after a change to control context growth.
+- Before a public push, verify the intended branch and run `audit` on the exact committed tip. It checks **all history reachable from HEAD**, including merged and deleted files. It rejects shallow history, uncommitted changes, drafts, links, submodules, binary or non-UTF-8 content, files over 2 MiB, selected sensitive filenames, and common patterns for home paths, email addresses, keys, and tokens. It checks commit messages and author and committer email addresses. It stops at the first problem. Review large files separately. GitHub noreply commit addresses and the synthetic test identity are allowed. Local `publish` also requires complete history free of committed drafts.
+- Audit each intended branch tip separately. Other refs, tag messages, and ignored local files are outside this check. Review identities, diffs, and history manually. Pattern checks cannot certify privacy. An audit neither grants push permission nor runs automatically on push.
+
+During maintenance, compare repeat errors, corrections, and rework with earlier evidence. Choose `ADD`, `MODIFY`, `MERGE`, `DEPRECATE`, or `REMOVE` in the proposal. Record the expected benefit and check it against later tasks. Revisit obsolete rules and request approval before changing active guidance.
+
+## Rollback
+
+To restore a local backup, use the filename printed during publication without its directory. The script backs up the current file before replacing it.
 
 ```sh
 python3 scripts/rules.py restore AGENTS.md.bak-xxxxxxxx --approved
 ```
 
-首次安装没有旧文件时，可将已安装的文件移到备份位置。永久回退已共享的规则时，经审核执行 `git revert <提交号>`，重新检查、测试、预览并发布。恢复本机备份不会改变 Git 历史。
+If the first installation had no previous file, move the installed file to a backup location to undo the installation. To reverse a shared change permanently, obtain approval, run `git revert <commit>`, then repeat the checks, tests, preview, and approved publication. Restoring a local backup leaves Git history unchanged.

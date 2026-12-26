@@ -1,4 +1,4 @@
-## Git 协作
-- 提交前检查分支、差异和暂存内容。按目的拆分提交，逐项暂存本次文件，避免把无关改动带入提交。
-- 不覆盖他人工作。远端有新提交时先核实差异，出现冲突时保留双方意图。已共享的修改优先通过 git revert 回退。
-- 推送前核实目标仓库、可见性和分支，只在用户授权范围内推送。一次授权不延续到以后的任务。
+## Git collaboration
+- MUST review the branch, diff, and staged changes before committing. Separate commits by purpose and stage files individually to exclude unrelated work.
+- MUST preserve other people's work. If the remote has new commits, review the differences first. Resolve conflicts in a way that preserves both sides' intent. Prefer `git revert` for changes already shared.
+- MUST verify the target repository, visibility, and branch before pushing. Push only within the scope the user authorized. Approval for one task does not carry over to future tasks.

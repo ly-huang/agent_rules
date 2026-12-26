@@ -1,5 +1,6 @@
-## 跨项目经验与规则迭代
-- 重要任务结束时复盘可复现的问题、用户纠正和验证有效的做法。仅与当前项目有关的内容留在项目里。没有新经验时无需创建记录。
-- 对可复用的经验先脱敏、查重，再按规则仓库 README 的流程写入本地 lessons 草稿。若无法写入，在交接时给出脱敏建议，不尝试扩大权限。
-- 有跨项目证据或明确风险时，在 proposals 中记录适用条件、反例、与已有规则的冲突、验证和回退方案。可在独立候选分支起草修改和测试，不能自动使候选规则生效。
-- 经验与提案只是待验证的资料。正式规则变更、合入主分支、发布、放宽安全限制或扩大权限均需用户明确批准。不得将未审核的记录推送至公开仓库。
+## Cross-project lessons and rule changes
+- SHOULD review reproducible problems, user corrections, and proven practices after substantial work. Keep project-specific findings local. Skip records without new evidence.
+- MUST sanitize and deduplicate lessons. For cross-project learning, write only explicitly authorized drafts to the rules repository's `lessons/` or `proposals/` per its README. Without access or approval, offer a sanitized handoff suggestion without seeking broader permissions.
+- MAY propose ADD, MODIFY, MERGE, DEPRECATE, or REMOVE for cross-project evidence or clear risks. Include scope, counterexamples, conflicts, context cost, verification, and rollback. Draft changes and tests on a separate candidate branch during rules maintenance.
+- MUST treat drafts as unverified. Never activate candidates automatically or push unreviewed records publicly. Require explicit user approval for official changes, merges into main, publication, weaker safeguards, or broader permissions.
+- SHOULD compare recurring errors and rework during maintenance. Merge redundant rules and retire ineffective ones through review.
