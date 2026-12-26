@@ -2,9 +2,10 @@
 
 ## 0.0.2 (unreleased development version)
 
+- Default new installs and the unpinned github alias to GitHub main. Enable automatic updates for new unpinned channels unless disabled. Preserve saved preferences.
 - Add a standalone installer for GitHub stable releases, GitHub main, local main, and verified offline archives.
 - Preserve personal instructions with managed sections, conflict detection, private backups, cached rollback, and uninstall.
-- Add opt-in session-based updates, installation diagnostics, and a cached workflow for private lessons and proposals without a checkout.
+- Add session-based updates, installation diagnostics, and a cached workflow for private lessons and proposals without a checkout.
 - Make ZIP output reproducible. Preview all four managed files without displaying personal instructions.
 - Keep older repository commands available and protect managed installations from whole-file restore.
 

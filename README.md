@@ -6,15 +6,15 @@
 
 Use Python 3.9+ and a reviewed copy of [install.py](install.py). GitHub and offline installs need neither Git nor a checkout. The installer uses the standard library. It targets `~/.codex` or an absolute `CODEX_HOME` outside this repository.
 
-**Before the first 0.0.2 release**, use [an offline package](#maintain-and-package) with a temporary profile. The 0.0.1 baseline lacks the required files. Stable never falls back to main.
+**New installs default to GitHub main with automatic updates enabled.** Use `--disable-auto` for manual updates. No release is required. The `github` alias follows the same default. A version pin selects a stable release on installation. Explicit `stable` never falls back to main. Existing installations keep their saved source on sync.
 
 Choose one preview command.
 
 | Source | Command |
 | --- | --- |
-| Latest stable release | `python3 install.py install` |
+| GitHub main (default) | `python3 install.py install` |
+| Latest stable release | `python3 install.py install --source stable` |
 | Specific stable release | `python3 install.py install --source stable --version 0.0.2` |
-| GitHub main | `python3 install.py install --source main` |
 | Local committed main, requires Git | `python3 install.py install --source local --repo .` |
 | Offline archive | `python3 install.py install --source ./rules.zip` |
 
@@ -45,15 +45,15 @@ python3 -I "$tool" guide
 
 | Task | Arguments after `python3 -I "$tool"` |
 | --- | --- |
-| Preview saved source or switch source | `sync` or `sync --source stable` |
+| Preview saved source or switch source | `sync` or `sync --source main` |
 | Apply reviewed changes | Repeat the preview arguments with `--expect REVISION --approved` |
-| Preview automatic updates | `sync --source stable --enable-auto` |
+| Preview re-enabling updates | `sync --source main --enable-auto` |
 | Run an authorized check | `auto` |
 | Stop automatic updates offline | `pause --approved` |
 | Restore previous cached rules and pause | `rollback --approved` |
 | Remove managed rules and configuration | `uninstall --approved` |
 
-**Automatic updates are off by default.** Enabling them authorizes future updates from that channel without individual review. Prefer stable. Main trusts every commit. Local follows the local main ref without pulling. A version pin disables automation and applies to one operation. ZIP updates are manual.
+**Approving an install with automatic updates enabled authorizes future updates from that channel without individual review.** New unpinned main, stable, and local installs enable updates by default. Existing profiles keep their setting on the same channel. Switching sources pauses updates unless you explicitly use `--enable-auto`. Main trusts every commit. Choose stable to follow published releases only. Local follows the local main ref without pulling. A version pin disables automation and applies to one operation. ZIP updates are manual.
 
 When permitted, the agent runs `auto` at session start. Successful checks are spaced at least 24 hours apart. For predictable timing, an existing scheduler can run the same command. No service or hook is installed. Offline failures, automatic downgrades, and changed same-version stable tags leave active rules intact.
 

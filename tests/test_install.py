@@ -155,8 +155,7 @@ class Standalone(unittest.TestCase):
     def test_remote_and_auto(self):
         version = "0.0.2"
         def simulate(endpoint):
-            if endpoint.startswith("/releases/"):
-                return dict(tag_name="v" + version, draft=False, prerelease=False)
+            self.assertFalse(endpoint.startswith("/releases/"))
             if endpoint.startswith("/commits/"):
                 return dict(sha=version[-1] * 40)
             name, revision = endpoint[len("/contents/"):].split("?ref=")
@@ -170,6 +169,7 @@ class Standalone(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Revision changed"):
                 self.run_tool("install", "--expect", "0" * 40, "--approved")
             self.run_tool("install", "--source", "github", "--enable-auto", "--approved")
+            self.assertEqual(json.loads(self.config.read_bytes())["source"], "main")
             version = "0.0.3"
             self.assertIn("24 hours", self.run_tool("auto"))
             checked = json.loads(self.config.read_bytes())["checked"]
@@ -179,11 +179,50 @@ class Standalone(unittest.TestCase):
             self.run_tool("pause", "--approved")
             self.assertIn("disabled", self.run_tool("auto"))
 
+    def test_default_main_without_releases(self):
+        files = {name: (self.source / name).read_bytes() for name in install.FILES}
+        with patch.object(install, "remote", return_value=(files, "a" * 40)) as fetch:
+            self.assertIn("Source: main", self.run_tool("install"))
+            fetch.assert_called_once_with("main", None)
+            self.assertFalse(self.home.exists())
+            self.run_tool("install", "--approved")
+            state = json.loads(self.config.read_bytes())
+            self.assertEqual(state["source"], "main")
+            self.assertTrue(state["auto"])
+            self.run_tool("sync")
+            fetch.assert_called_with("main", None)
+
+    def test_pinned_install_and_saved_stable(self):
+        files = {name: (self.source / name).read_bytes() for name in install.FILES}
+        with patch.object(install, "remote", return_value=(files, "b" * 40)) as fetch:
+            self.run_tool("--source", "github", "--version", "0.0.2")
+            fetch.assert_called_with("stable", "0.0.2")
+            self.run_tool("install", "--version", "0.0.2", "--approved")
+            fetch.assert_called_with("stable", "0.0.2")
+            self.assertFalse(json.loads(self.config.read_bytes())["auto"])
+            self.run_tool("sync")
+            fetch.assert_called_with("stable", None)
+            with self.assertRaisesRegex(ValueError, "stable only"):
+                self.run_tool("sync", "--source", "main", "--version", "0.0.2")
+
+    def test_auto_opt_out_and_channel_switch(self):
+        files = {name: (self.source / name).read_bytes() for name in install.FILES}
+        with patch.object(install, "remote", return_value=(files, "a" * 40)):
+            self.assertIn("Auto: True", self.run_tool("install"))
+            self.assertIn("Auto: False", self.run_tool("install", "--disable-auto"))
+            self.run_tool("install", "--disable-auto", "--approved")
+            self.run_tool("sync", "--approved")
+            self.assertIn("disabled", self.run_tool("auto"))
+            self.run_tool("sync", "--enable-auto", "--approved")
+            self.assertIn("24 hours", self.run_tool("auto"))
+            self.run_tool("sync", "--source", "stable", "--approved")
+            self.assertIn("disabled", self.run_tool("auto"))
+
     def test_no_stable_fallback(self):
         error = urllib.error.HTTPError("fixture", 404, "missing", {}, None)
         with patch.object(install, "api", side_effect=error) as fetch:
             with self.assertRaisesRegex(ValueError, "No matching stable"):
-                self.run_tool("install", "--approved")
+                self.run_tool("install", "--source", "stable", "--approved")
             fetch.assert_called_once_with("/releases/latest")
         self.assertFalse(self.home.exists())
 
@@ -206,8 +245,7 @@ class Standalone(unittest.TestCase):
         path = self.source / "AGENTS.md"
         path.write_text(path.read_text() + "- MUST test reviewed changes.\n")
         git("commit", "-qam", "candidate")
-        self.run_tool("install", "--source", "local", "--repo", str(self.source),
-                      "--enable-auto", "--approved")
+        self.run_tool("install", "--source", "local", "--repo", str(self.source), "--approved")
         self.assertNotIn(b"test reviewed changes", self.target.read_bytes())
         git("switch", "-q", "main")
         git("merge", "--ff-only", "candidate")
@@ -290,7 +328,7 @@ class Standalone(unittest.TestCase):
     def test_automatic_downgrade_and_retag(self):
         files = {name: (self.source / name).read_bytes() for name in install.FILES}
         with patch.object(install, "source_files", return_value=(files, "1"*40)):
-            self.run_tool("install", "--enable-auto", "--approved")
+            self.run_tool("install", "--source", "stable", "--approved")
         snapshot = self.target.read_bytes(), self.config.read_bytes()
         with patch.object(install.time, "time", return_value=install.time.time() + 90000):
             with patch.object(install, "source_files", return_value=(files, "2"*40)):
@@ -308,3 +346,22 @@ class Standalone(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "linked parent"):
             self.bundle("linked.zip")
         self.assertFalse((self.tmp / "linked.zip").exists())
+
+    def test_stable_release_selection(self):
+        files = {name: (self.source / name).read_bytes() for name in install.FILES}
+        def stable(endpoint):
+            if endpoint.startswith("/releases/"):
+                return dict(tag_name="v0.0.2", draft=False, prerelease=False)
+            if endpoint == "/commits/v0.0.2":
+                return dict(sha="b" * 40)
+            name, revision = endpoint[len("/contents/"):].split("?ref=")
+            self.assertEqual(revision, "b" * 40)
+            data = files[name]
+            oid = hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+            return dict(type="file", path=name, encoding="base64", size=len(data),
+                        sha=oid, content=base64.b64encode(data).decode())
+        with patch.object(install, "api", side_effect=stable) as api:
+            self.assertIn("Source: stable | Auto: True", self.run_tool("install", "--source", "stable"))
+            api.assert_any_call("/releases/latest")
+            self.assertIn("Source: stable | Auto: False", self.run_tool("install", "--version", "0.0.2"))
+            api.assert_any_call("/releases/tags/v0.0.2")

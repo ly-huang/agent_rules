@@ -346,10 +346,11 @@ class Installation:
 
     def candidate(self, state, args):
         automatic = args.action == "auto"
-        source = args.source or (state["source"] if state else "stable")
+        default_source = "stable" if args.version else "main"
+        source = args.source or (state["source"] if state else default_source)
         require(not args.repo or source == "local", "--repo requires --source local")
         if source == "github":
-            source = "stable"
+            source = default_source
         elif source == "local":
             source = str(Path(args.repo or Path.cwd()).resolve())
         elif source not in ("main", "stable"):
@@ -379,13 +380,11 @@ class Installation:
                 require(record == current, "Stable tag changed. Review manually.")
         if not history or history[-1] != record:
             history.append(record)
-        auto = bool(state and state["auto"] and source == state["source"])
-        if args.enable_auto:
-            require(not args.version and (source in ("stable", "main") or is_repo),
-                    "Use an unpinned channel for automatic updates")
-            auto = True
-        if args.disable_auto or args.version or (source not in ("main", "stable") and not is_repo):
-            auto = False
+        eligible = not args.version and (source in ("main", "stable") or is_repo)
+        require(not args.enable_auto or eligible, "Use an unpinned channel for automatic updates")
+        # A saved approval never transfers to a different channel.
+        enabled = state is None or (state["auto"] and source == state["source"])
+        auto = eligible and not args.disable_auto and (args.enable_auto or enabled)
         return files, cache, history, auto
 
     def update(self, args):
@@ -447,13 +446,15 @@ def main(argv=None):
         if name == "auto":
             cmd.set_defaults(source=None, version=None, repo=None, expect=None, enable_auto=False, disable_auto=False)
             continue
-        cmd.add_argument("--source", help="stable (github), main, local, or an offline ZIP path")
+        default = "GitHub main" if name == "install" else "saved source"
+        cmd.add_argument("--source", help=f"main, stable, github, local, or ZIP path (default: {default})")
         cmd.add_argument("--repo", help="Repository root for --source local")
-        cmd.add_argument("--version", help="Pin a stable release for this operation")
+        cmd.add_argument("--version", help="Pin a stable release (implies stable on a new install)")
         cmd.add_argument("--expect", help="Require the exact revision printed by preview")
         group = cmd.add_mutually_exclusive_group()
-        group.add_argument("--enable-auto", action="store_true")
-        group.add_argument("--disable-auto", action="store_true")
+        group.add_argument("--enable-auto", action="store_true", help="Enable updates for this channel")
+        group.add_argument("--disable-auto", action="store_true",
+                           help="Disable updates (on by default for new unpinned channel installs)")
         cmd.add_argument("--approved", action="store_true", help="Apply instead of preview after approval")
     for name in ("rollback", "uninstall", "pause"):
         cmd = commands.add_parser(name, allow_abbrev=False)
